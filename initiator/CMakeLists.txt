@@ -15,5 +15,5 @@ target_sources(app PRIVATE
   src/main.c
 )
 
-target_include_directories(app PRIVATE /home/nikola/zephyr_dwm3001cdk/sit/drivers/)
-
+target_include_directories(app PRIVATE ../../drivers/platform)
+target_include_directories(app PRIVATE ../include)

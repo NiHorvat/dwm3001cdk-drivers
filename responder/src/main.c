@@ -10,6 +10,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
+#include "data_struct.h"
+
+
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
 #define APP_NAME "SIMPLE DS-TWR Responder EXAMPLE\n"
@@ -80,7 +83,7 @@ int main(void) {
         msg_simple_t rx_poll_msg;
 
         /* 1) Check poll explicitly */
-        if (!sit_check_msg_id(twr_1_poll, &rx_poll_msg)) {
+        if (!sit_check_msg_id(0, &rx_poll_msg)) {
             LOG_WRN("Poll not received");
             dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
             continue;
@@ -93,7 +96,7 @@ int main(void) {
 
         /* 3) prepare response */
         msg_simple_t msg_ds_poll_resp = {
-                ds_twr_2_resp,
+                2, // msg id => it is the second msg
                 rx_poll_msg.header.sequence,
                 rx_poll_msg.header.dest,
                 rx_poll_msg.header.source,
@@ -113,7 +116,7 @@ int main(void) {
 
         /* 5) check final explicitly */
         msg_ds_twr_final_t rx_ds_final_msg;
-        if (!sit_check_ds_final_msg_id(ds_twr_3_final, &rx_ds_final_msg)) {
+        if (!sit_check_ds_final_msg_id(3, &rx_ds_final_msg)) {
             LOG_WRN("Final not received");
             dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
             continue;
@@ -137,17 +140,41 @@ int main(void) {
         final_rx_ts_32 = (uint32_t) final_rx_ts;
 
         double Ra, Rb, Da, Db;
-        int64_t tof_dtu;
+        uint32_t tof_dtu;
         Ra = (double)(resp_rx_ts - poll_tx_ts);
         Rb = (double)(final_rx_ts_32 - resp_tx_ts_32);
         Da = (double)(final_tx_ts - resp_rx_ts);
         Db = (double)(resp_tx_ts_32 - poll_rx_ts_32);
-        tof_dtu = (int64_t)((Ra * Rb - Da * Db) / (Ra + Rb + Da + Db));
+        tof_dtu = abs((uint32_t)((Ra * Rb - Da * Db) / (Ra + Rb + Da + Db)));
 
+        
+        
         double tof = tof_dtu * DWT_TIME_UNITS;
         double distance = tof * SPEED_OF_LIGHT;
+        LOG_INF("tof_dtu : %u", tof_dtu);
         LOG_INF("Distance: %lf", distance);
-    
+        double scale_factor = DWT_TIME_UNITS * SPEED_OF_LIGHT;
+        LOG_INF("Scale Factor: %e", scale_factor);
+        
+        uint64_t fin_time = get_rx_timestamp_u64();
+        uint64_t fin_time_dwt = fin_time + (uint64_t)POLL_RX_TO_RESP_TX_DLY_UUS_T * (uint64_t)UUS_TO_DWT_TIME;
+        uint32_t fin_time_tmsp = (uint32_t)(fin_time_dwt >> 8);
+
+
+        // Prepare message
+        tof_dtu_msg measurment_msg = {
+            .msg_id      = 0xA4,       // Unique message ID for JSON
+            .sequence    = 4,          // Sequence index
+            .tof_dtu = tof_dtu         // Raw ToF value
+        };
+
+        // Send immediately (no delayed TX required here)
+        if (!sit_send_at((uint8_t *)&measurment_msg, sizeof(tof_dtu_msg), fin_time_tmsp)) {
+            LOG_WRN("Failed to send JSON distance message");
+            continue;
+        }
+
+
 		frame_sequenz++;
         k_msleep(300);
 	}
