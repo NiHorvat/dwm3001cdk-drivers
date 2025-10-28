@@ -1,6 +1,5 @@
 
-#include "deca_device_api.h"
-
+// ------------------------SIT LIBRARY------------------------
 #include <sit/sit.h>
 #include <sit/sit_device.h>
 #include <sit/sit_distance.h>
@@ -8,20 +7,25 @@
 #include <sit/sit_utils.h>
 #include <sit_led/sit_led.h>
 
+// ------------------------ QORVO/DECAWAVE DRIVERS ------------------------
+
+#include "deca_device_api.h"
+
+// ------------------------ ZEPHYR LIBRARIES ------------------------
+
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
 
+// ------------------------ CUSTOM INCLUDE DRIVERS ------------------------
 #include "data_struct.h"
 
 
-LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
+
+// ------------------------ CONST DEFINES ------------------------
 
 /* Example application name */
 #define APP_NAME "SIMPLE DS-TWR Initiator EXAMPLE\n"
-
-uint8_t this_initiator_node_id  = 1;
-uint8_t responder_node_id       = 2;
 
 /* Inter-ranging delay period, in milliseconds. */
 #define RNG_DELAY_MS 1000
@@ -44,6 +48,94 @@ uint8_t responder_node_id       = 2;
 #define PRE_TIMEOUT 5
 
 
+
+
+// ------------------------ GOOFY DEFINES ------------------------
+
+LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
+
+#define LOG_DISTANCE(tag_id, anchor_id, distance) \
+                        printk("$DATA$ TAG_ID : %d ANCHOR_ID : %d DISTANCE_MEASURED : %f", \
+                            tag_id, anchor_id, distance);
+
+// ------------------------ FUNCTION DECLARATIONS ------------------------
+
+static inline void rangefind_to_anchor_id(int anchor_id);
+
+// ------------------------ GLOBAL VARIABLES ------------------------
+
+uint8_t this_initiator_node_id  = 1;
+uint8_t responder_node_id       = 2;
+
+uint8_t frame_sequenz = 0;
+
+// ------------------------ FUNCTION DEFINITIONS ------------------------
+
+static inline void rangefind_to_anchor_id(int anchor_id){
+
+
+    sit_set_rx_tx_delay_and_rx_timeout(POLL_TX_TO_RESP_RX_DLY_UUS_T, RESP_RX_TIMEOUT_UUS_T);
+    sit_set_preamble_detection_timeout(PRE_TIMEOUT);
+
+    // This is where I would loop over responder_node_id all the anchor id,s and send a msg to them
+    // I would not calculate nothing here and would send it all using UART to my raspberry pie 
+    // on whom I would do the trilateration alg
+    msg_simple_t twr_poll = {twr_1_poll, frame_sequenz, this_initiator_node_id , anchor_id,INITIATOR_INIT_MSG};
+    sit_start_poll((uint8_t*) &twr_poll, (uint16_t)sizeof(twr_poll));
+
+    msg_simple_t rx_resp_msg;
+
+    int ret = (int) sit_check_msg_id(RESPONDER_RESP_MSG, &rx_resp_msg);
+    if(ret == false){
+        LOG_WRN("Something is wrong with Receiving Msg");
+        dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
+        return;
+    }
+    uint64_t poll_tx_ts = get_tx_timestamp_u64();
+    uint64_t resp_rx_ts = get_rx_timestamp_u64();
+    
+    uint32_t final_tx_time = (resp_rx_ts + (RESP_RX_TO_FINAL_TX_DLY_UUS_T * UUS_TO_DWT_TIME)) >> 8;
+    uint64_t final_tx_ts = (((uint64_t)(final_tx_time & 0xFFFFFFFEUL)) << 8) + TX_ANT_DLY;
+
+    msg_ds_twr_final_t final_msg = {
+        INITIATOR_FIN_MESS_MSG,
+        rx_resp_msg.header.sequence,
+        rx_resp_msg.header.dest,
+        rx_resp_msg.header.source,
+        (uint32_t)poll_tx_ts,
+        (uint32_t)resp_rx_ts,
+        (uint32_t)final_tx_ts,
+        0
+    };
+
+    ret = sit_send_at_with_response((uint8_t*)&final_msg, sizeof(msg_ds_twr_final_t),final_tx_time);    
+    if (ret == false) {
+        LOG_WRN("Something is wrong with Sending Final Msg");
+        dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
+        return;
+    }
+
+    tof_dtu_msg rx_dot_tfu;
+    ret = sit_check_msg((uint8_t *)&rx_dot_tfu, sizeof(rx_dot_tfu));
+    if(ret == false || rx_dot_tfu.msg_id != 0xA4){
+        LOG_WRN("Something wrong with receiving a msg");
+        dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
+        return;
+    }
+
+    uint32_t tof_dtu = rx_dot_tfu.tof_dtu;
+    double tof = tof_dtu * DWT_TIME_UNITS;
+    double distance = tof * SPEED_OF_LIGHT;
+
+    LOG_DISTANCE(this_initiator_node_id, anchor_id, distance)
+
+    frame_sequenz++;
+}
+
+
+// ------------------------ MAIN ------------------------
+
+
 int main(void) {
 	printk(APP_NAME);
 	printk("==================\n");
@@ -59,69 +151,15 @@ int main(void) {
     } else {
         sit_set_led(1, 0);
     }
-    uint8_t frame_sequenz = 0;
-	while (1) {
-        
-        sit_set_rx_tx_delay_and_rx_timeout(POLL_TX_TO_RESP_RX_DLY_UUS_T, RESP_RX_TIMEOUT_UUS_T);
-        sit_set_preamble_detection_timeout(PRE_TIMEOUT);
 
-        // This is where I would loop over responder_node_id all the anchor id,s and send a msg to them
-        // I would not calculate nothing here and would send it all using UART to my raspberry pie 
-        // on whom I would do the trilateration alg
-        msg_simple_t twr_poll = {twr_1_poll, frame_sequenz, this_initiator_node_id , responder_node_id,0};
-        sit_start_poll((uint8_t*) &twr_poll, (uint16_t)sizeof(twr_poll));
+    /*
+        When i get more anchor i will add a for loop to loop over all the anchors
 
-        msg_simple_t rx_resp_msg;
-        msg_id_t msg_id = ds_twr_2_resp;
-
-        ret = (int) sit_check_msg_id(msg_id, &rx_resp_msg);
-        if(ret == false){
-			LOG_WRN("Something is wrong with Receiving Msg");
-            dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
-            continue;
-        }
-        uint64_t poll_tx_ts = get_tx_timestamp_u64();
-        uint64_t resp_rx_ts = get_rx_timestamp_u64();
-        
-        uint32_t final_tx_time = (resp_rx_ts + (RESP_RX_TO_FINAL_TX_DLY_UUS_T * UUS_TO_DWT_TIME)) >> 8;
-        uint64_t final_tx_ts = (((uint64_t)(final_tx_time & 0xFFFFFFFEUL)) << 8) + TX_ANT_DLY;
-
-        msg_ds_twr_final_t final_msg = {
-            3,
-            rx_resp_msg.header.sequence,
-            rx_resp_msg.header.dest,
-            rx_resp_msg.header.source,
-            (uint32_t)poll_tx_ts,
-            (uint32_t)resp_rx_ts,
-            (uint32_t)final_tx_ts,
-            0
-        };
-
-        ret = sit_send_at_with_response((uint8_t*)&final_msg, sizeof(msg_ds_twr_final_t),final_tx_time);    
-        if (ret == false) {
-            LOG_WRN("Something is wrong with Sending Final Msg");
-            dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
-            continue;
-        }
-
-        tof_dtu_msg rx_dot_tfu;
-        ret = sit_check_msg((uint8_t *)&rx_dot_tfu, sizeof(rx_dot_tfu));
-        if(ret == false || rx_dot_tfu.msg_id != 0xA4){
-            LOG_WRN("Something wrong with receiving a msg");
-            dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
-            continue;
-        }
-
-        uint32_t tof_dtu = rx_dot_tfu.tof_dtu;
-        double tof = tof_dtu * DWT_TIME_UNITS;
-        double distance = tof * SPEED_OF_LIGHT;
-        LOG_INF("tof_dtu : %u", tof_dtu);
-        LOG_INF("Distance: %lf", distance);
-
-
-        frame_sequenz++;
-
-        k_msleep(300);
-	}
+    */
+    while(1){
+        rangefind_to_anchor_id(responder_node_id);
+        k_sleep(K_MSEC(300));
+    }
+ 
     return 0;
 }

@@ -10,7 +10,14 @@ typedef struct {
     uint32_t fill;
 } tof_dtu_msg;
 
+enum{
 
+    INITIATOR_INIT_MSG = 0,
+    RESPONDER_RESP_MSG = 2,
+    INITIATOR_FIN_MESS_MSG = 3,
+    RESPONDER_DATA_MSG = 4,
+
+};
 
 
 #endif //MY_DATA_STRUCT_H

@@ -1,5 +1,6 @@
-#include "deca_device_api.h"
 
+
+// ------------------------SIT LIBRARY------------------------
 #include <sit/sit.h>
 #include <sit/sit_device.h>
 #include <sit/sit_distance.h>
@@ -7,13 +8,19 @@
 #include <sit/sit_utils.h>
 #include <sit_led/sit_led.h>
 
+// ------------------------ QORVO/DECAWAVE DRIVERS ------------------------
+#include "deca_device_api.h"
+
+// ------------------------ ZEPHYR LIBRARIES ------------------------
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
+// ------------------------ CUSTOM INCLUDE DRIVERS ------------------------
 #include "data_struct.h"
 
 
-LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
+
+// ------------------------ CONST DEFINES ------------------------
 
 #define APP_NAME "SIMPLE DS-TWR Responder EXAMPLE\n"
 
@@ -24,69 +31,43 @@ LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 #define TX_ANT_DLY 16385
 #define RX_ANT_DLY 16385
 
-/* Default communication configuration. We use default non-STS DW mode. */
-static dwt_config_t config = {
-    5,                /* Channel number. */
-    DWT_PLEN_128,     /* Preamble length. Used in TX only. */
-    DWT_PAC8,         /* Preamble acquisition chunk size. Used in RX only. */
-    9,                /* TX preamble code. Used in TX only. */
-    9,                /* RX preamble code. Used in RX only. */
-    DWT_SFD_DW_8,     /* 0 to use standard 8 symbol SFD, 1 to use non-standard 8 symbol, 2 for non-standard 16 symbol SFD and 3 for 4z 8 symbol SDF type */
-    DWT_BR_6M8,       /* Data rate. */
-    DWT_PHRMODE_STD,  /* PHY header mode. */
-    DWT_PHRRATE_STD,  /* PHY header rate. */
-    (129 + 8 - 8),    /* SFD timeout (preamble length + 1 + SFD length - PAC size). Used in RX only. */
-    DWT_STS_MODE_OFF, /* STS disabled */
-    DWT_STS_LEN_64,   /* STS length see allowed values in Enum dwt_sts_lengths_e */
-    DWT_PDOA_M0       /* PDOA mode off */
-};
-
-uint8_t this_initiator_node_id  = 1;
-uint8_t responder_node_id       = 2;
-
-
 #define POLL_RX_TO_RESP_TX_DLY_UUS_T 900
 #define RESP_TX_TO_FINAL_RX_DLY_UUS_T 600
 #define FINAL_RX_TIMEOUT_T 1200
 #define PRE_TIMEOUT 5
 
-int main(void) {
-	printk(APP_NAME);
-	printk("==================\n");
 
-    // INIT LED and let them Blink one Time to see Intitalion Finshed
-    sit_led_init();
+// ------------------------ GOOFY DEFINES ------------------------
 
-	int init_ok = 0;
-    do {
-		init_ok = sit_init();
-	} while (init_ok > 1);
-
-    if(init_ok < 0){
-        sit_set_led(2, 1);
-    } else {
-        sit_set_led(1, 1);
-    }
+LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
 
-    printk("2==================\n");
+// ------------------------ FUNCTION DECLARATIONS ------------------------
 
-    LOG_INF("LED setup completed");
 
-    uint8_t frame_sequenz = 0;
+static inline void ranging_response();
 
-	while (1) {
 
-        /* Receive UWB poll msg */
-        sit_receive_now(100000, 100000);
+// ------------------------ GLOBAL VARIABLES ------------------------
+
+uint8_t frame_sequenz = 0;
+
+
+
+// ------------------------ FUNCTION DEFINITIONS ------------------------
+
+static inline void ranging_response(){
+
+    /* Receive UWB poll msg */
+        sit_receive_now(34464, 34464);
 
         msg_simple_t rx_poll_msg;
 
         /* 1) Check poll explicitly */
-        if (!sit_check_msg_id(0, &rx_poll_msg)) {
+        if (!sit_check_msg_id(INITIATOR_INIT_MSG, &rx_poll_msg)) {
             LOG_WRN("Poll not received");
             dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
-            continue;
+            return;
         }
 
         /* 2) compute resp tx time safely */
@@ -96,7 +77,7 @@ int main(void) {
 
         /* 3) prepare response */
         msg_simple_t msg_ds_poll_resp = {
-                2, // msg id => it is the second msg
+                RESPONDER_RESP_MSG, // msg id => it is the second msg
                 rx_poll_msg.header.sequence,
                 rx_poll_msg.header.dest,
                 rx_poll_msg.header.source,
@@ -111,15 +92,15 @@ int main(void) {
         if (!sit_send_at_with_response((uint8_t*)&msg_ds_poll_resp, sizeof(msg_simple_t), resp_tx_time)) {
             LOG_WRN("Failed to send response");
             dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
-            continue;
+            return;
         }
 
         /* 5) check final explicitly */
         msg_ds_twr_final_t rx_ds_final_msg;
-        if (!sit_check_ds_final_msg_id(3, &rx_ds_final_msg)) {
+        if (!sit_check_ds_final_msg_id(INITIATOR_FIN_MESS_MSG, &rx_ds_final_msg)) {
             LOG_WRN("Final not received");
             dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
-            continue;
+            return;
         }
 
         /* proceed to timestamp extraction & distance calculation... */
@@ -164,20 +145,54 @@ int main(void) {
         // Prepare message
         tof_dtu_msg measurment_msg = {
             .msg_id      = 0xA4,       // Unique message ID for JSON
-            .sequence    = 4,          // Sequence index
+            .sequence    = RESPONDER_DATA_MSG,          // Sequence index
             .tof_dtu = tof_dtu         // Raw ToF value
         };
 
         // Send immediately (no delayed TX required here)
         if (!sit_send_at((uint8_t *)&measurment_msg, sizeof(tof_dtu_msg), fin_time_tmsp)) {
             LOG_WRN("Failed to send JSON distance message");
-            continue;
+            return;
         }
 
 
 		frame_sequenz++;
-        k_msleep(300);
-	}
+
+}
+
+
+// ------------------------ MAIN ------------------------
+
+
+int main(void) {
+	printk(APP_NAME);
+	printk("==================\n");
+
+    // INIT LED and let them Blink one Time to see Intitalion Finshed
+    sit_led_init();
+
+	int init_ok = 0;
+    do {
+		init_ok = sit_init();
+	} while (init_ok > 1);
+
+    if(init_ok < 0){
+        sit_set_led(2, 1);
+    } else {
+        sit_set_led(1, 1);
+    }
+
+
+    printk("2==================\n");
+
+    LOG_INF("LED setup completed");
+
+    while(1){
+
+        ranging_response();
+        k_sleep(K_MSEC(100));
+
+    }
 
     return 0;
 }
