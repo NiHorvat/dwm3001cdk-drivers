@@ -190,7 +190,7 @@ int main(void) {
     while(1){
 
         ranging_response();
-        k_sleep(K_MSEC(100));
+        k_sleep(K_MSEC(5));
 
     }
 

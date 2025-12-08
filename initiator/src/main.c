@@ -55,9 +55,8 @@
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
 #define LOG_DISTANCE(tag_id, anchor_id, distance) \
-                        printk("$DATA$ TAG_ID : %d ANCHOR_ID : %d DISTANCE_MEASURED : %f", \
+                        printk("$DATA$ [{\"TAG_ID\": %d, \"ANCHOR_ID\": %d, \"DISTANCE_MEASURED\": %f},]\n", \
                             tag_id, anchor_id, distance);
-
 // ------------------------ FUNCTION DECLARATIONS ------------------------
 
 static inline void rangefind_to_anchor_id(int anchor_id);
@@ -158,7 +157,7 @@ int main(void) {
     */
     while(1){
         rangefind_to_anchor_id(responder_node_id);
-        k_sleep(K_MSEC(300));
+        k_sleep(K_MSEC(100));
     }
  
     return 0;
