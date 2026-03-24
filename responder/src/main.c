@@ -52,6 +52,11 @@ static inline void ranging_response();
 
 uint8_t frame_sequenz = 0;
 
+uint8_t responder_id = 5;
+
+
+
+
 
 
 // ------------------------ FUNCTION DEFINITIONS ------------------------
@@ -69,6 +74,9 @@ static inline void ranging_response(){
             dwt_writesysstatuslo(SYS_STATUS_ALL_RX_TO | SYS_STATUS_ALL_RX_ERR);
             return;
         }
+
+        // If the the msg was not meant for this node return from the function call and wait for a new msg 
+        if(rx_poll_msg.header.dest != responder_id) return;
 
         /* 2) compute resp tx time safely */
         uint64_t poll_rx_ts = get_rx_timestamp_u64();

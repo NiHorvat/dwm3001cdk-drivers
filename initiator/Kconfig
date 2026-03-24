@@ -1,0 +1,67 @@
+source "Kconfig.zephyr"
+
+menu "UWB msg data constants"
+
+config ROLE_NAME
+    string "Role of the device"
+
+config RNG_DELAY_MS 
+    int "Inter-ranging delay period, in milliseconds."
+    default 1000
+
+config TX_ANT_DLY
+    int  "Default TX antenna delay values for 64 MHz PRF."
+    default 16385
+
+config RX_ANT_DLY
+    int  "Default RX antenna delay values for 64 MHz PRF."
+    default 16385
+
+config ALL_MSG_SN_IDX
+    int "IDK Indexes to access some of the fields in the frames defined above."
+    default 2
+
+config RESP_MSG_POLL_RX_TS_IDX
+    int "IDK Indexes to access some of the fields in the frames defined above."
+    default 10
+
+config RESP_MSG_RESP_TX_TS_IDX
+    int "IDK Indexes to access some of the fields in the frames defined above."
+    default 14
+
+config RESP_MSG_TS_LEN
+    int "IDK Indexes to access some of the fields in the frames defined above."
+    default 4
+
+config CPU_PROCESSING_TIME
+    int "cpu processing time"
+    default 400
+
+
+# 350 is the safety margin
+
+# 400 + 350
+config POLL_TX_TO_RESP_RX_DLY_UUS_T
+    int "poll tx to resp rx delay in uus"
+    default 750
+
+
+# 400 + 350
+config RESP_RX_TO_FINAL_TX_DLY_UUS_T
+    int "poll rx to final tx delay in uus"
+    default 750
+
+config RESP_RX_TIMEOUT_UUS_T
+    int "resp rx timeout"
+    default 1150
+
+config PRE_TIMEOUT
+    int ""
+    default 5
+
+config ANCHOR_COUNT
+    int "number of anchors"
+    default 3
+
+endmenu
+

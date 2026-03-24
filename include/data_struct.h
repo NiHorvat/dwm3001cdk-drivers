@@ -1,6 +1,7 @@
 #ifndef MY_DATA_STRUCT_H
 #define MY_DATA_STRUCT_H
 
+#include <stdint.h>
 
 
 typedef struct {

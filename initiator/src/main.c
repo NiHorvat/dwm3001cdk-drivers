@@ -25,6 +25,11 @@
 // ------------------------ CONST DEFINES ------------------------
 
 /* Example application name */
+#define LOG_DISTANCE(tag_id, anchor_id, distance) \
+                        printk("$DATA$ [{\"TAG_ID\": %d, \"ANCHOR_ID\": %d, \"DISTANCE_MEASURED\": %f},]\n", \
+                            tag_id, anchor_id, distance);
+
+
 #define APP_NAME "SIMPLE DS-TWR Initiator EXAMPLE\n"
 
 /* Inter-ranging delay period, in milliseconds. */
@@ -47,7 +52,7 @@
 #define RESP_RX_TIMEOUT_UUS_T 1150
 #define PRE_TIMEOUT 5
 
-
+#define ANCHORS_COUNT 4
 
 
 // ------------------------ GOOFY DEFINES ------------------------
@@ -57,20 +62,44 @@ LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 #define LOG_DISTANCE(tag_id, anchor_id, distance) \
                         printk("$DATA$ [{\"TAG_ID\": %d, \"ANCHOR_ID\": %d, \"DISTANCE_MEASURED\": %f},]\n", \
                             tag_id, anchor_id, distance);
+
+
 // ------------------------ FUNCTION DECLARATIONS ------------------------
 
 static inline void rangefind_to_anchor_id(int anchor_id);
 
+static inline void log_distances();
+
+
 // ------------------------ GLOBAL VARIABLES ------------------------
 
 uint8_t this_initiator_node_id  = 1;
-uint8_t responder_node_id       = 2;
+
+uint8_t anhor_node_ids[] = {2,3,4, 5};
 
 uint8_t frame_sequenz = 0;
 
+double distances_measured[ANCHORS_COUNT] = {0};
+
+
+
 // ------------------------ FUNCTION DEFINITIONS ------------------------
 
-static inline void rangefind_to_anchor_id(int anchor_id){
+static inline void log_distances(int most_recent_anchor_index){
+
+    int most_recent_anchor = anhor_node_ids[most_recent_anchor_index];
+    printk("$DATA$ {MRA : %d, [",most_recent_anchor);
+    for(int i = 0; i < ANCHORS_COUNT; i++){
+        printk("{\"TAG_ID\": %d, \"ANCHOR_ID\": %d, \"DISTANCE_MEASURED\": %f},", this_initiator_node_id,anhor_node_ids[i], distances_measured[i]);
+    }
+
+    printk("]}");
+
+}
+
+
+
+static inline void rangefind_to_anchor_id(int anchor_index){
 
 
     sit_set_rx_tx_delay_and_rx_timeout(POLL_TX_TO_RESP_RX_DLY_UUS_T, RESP_RX_TIMEOUT_UUS_T);
@@ -79,7 +108,7 @@ static inline void rangefind_to_anchor_id(int anchor_id){
     // This is where I would loop over responder_node_id all the anchor id,s and send a msg to them
     // I would not calculate nothing here and would send it all using UART to my raspberry pie 
     // on whom I would do the trilateration alg
-    msg_simple_t twr_poll = {twr_1_poll, frame_sequenz, this_initiator_node_id , anchor_id,INITIATOR_INIT_MSG};
+    msg_simple_t twr_poll = {twr_1_poll, frame_sequenz, this_initiator_node_id , anhor_node_ids[anchor_index],INITIATOR_INIT_MSG};
     sit_start_poll((uint8_t*) &twr_poll, (uint16_t)sizeof(twr_poll));
 
     msg_simple_t rx_resp_msg;
@@ -126,7 +155,8 @@ static inline void rangefind_to_anchor_id(int anchor_id){
     double tof = tof_dtu * DWT_TIME_UNITS;
     double distance = tof * SPEED_OF_LIGHT;
 
-    LOG_DISTANCE(this_initiator_node_id, anchor_id, distance)
+    //LOG_DISTANCE(this_initiator_node_id, anchor_id, distance)
+    distances_measured[anchor_index] = distance;
 
     frame_sequenz++;
 }
@@ -153,11 +183,17 @@ int main(void) {
 
     /*
         When i get more anchor i will add a for loop to loop over all the anchors
-
     */
     while(1){
-        rangefind_to_anchor_id(responder_node_id);
+        // Loop through the responder node;
+        for(int i = 0; i < ANCHORS_COUNT; i++){
+            rangefind_to_anchor_id(i);
+            k_sleep(K_MSEC(50));
+            log_distances(i);
+        }
+
         k_sleep(K_MSEC(100));
+
     }
  
     return 0;
