@@ -57,19 +57,15 @@
 
 // ------------------------ GOOFY DEFINES ------------------------
 
-LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
-
-#define LOG_DISTANCE(tag_id, anchor_id, distance) \
-                        printk("$DATA$ [{\"TAG_ID\": %d, \"ANCHOR_ID\": %d, \"DISTANCE_MEASURED\": %f},]\n", \
-                            tag_id, anchor_id, distance);
-
+LOG_MODULE_REGISTER(main, 0);
 
 // ------------------------ FUNCTION DECLARATIONS ------------------------
 
 static inline void rangefind_to_anchor_id(int anchor_id);
 
-static inline void log_distances();
+static inline void log_distances(int most_recent_anchor_index);
 
+void ranging_work_handle(struct k_work *work);
 
 // ------------------------ GLOBAL VARIABLES ------------------------
 
@@ -81,6 +77,7 @@ uint8_t frame_sequenz = 0;
 
 double distances_measured[ANCHORS_COUNT] = {0};
 
+K_WORK_DELAYABLE_DEFINE(ranging_work, ranging_work_handle);
 
 
 // ------------------------ FUNCTION DEFINITIONS ------------------------
@@ -93,7 +90,7 @@ static inline void log_distances(int most_recent_anchor_index){
         printk("{\"TAG_ID\": %d, \"ANCHOR_ID\": %d, \"DISTANCE_MEASURED\": %f},", this_initiator_node_id,anhor_node_ids[i], distances_measured[i]);
     }
 
-    printk("]}");
+    printk("]}\n");
 
 }
 
@@ -125,6 +122,7 @@ static inline void rangefind_to_anchor_id(int anchor_index){
     uint32_t final_tx_time = (resp_rx_ts + (RESP_RX_TO_FINAL_TX_DLY_UUS_T * UUS_TO_DWT_TIME)) >> 8;
     uint64_t final_tx_ts = (((uint64_t)(final_tx_time & 0xFFFFFFFEUL)) << 8) + TX_ANT_DLY;
 
+    
     msg_ds_twr_final_t final_msg = {
         INITIATOR_FIN_MESS_MSG,
         rx_resp_msg.header.sequence,
@@ -162,13 +160,31 @@ static inline void rangefind_to_anchor_id(int anchor_index){
 }
 
 
+
+
+void ranging_work_handle(struct k_work *work){
+    static int i = 0;
+    
+    rangefind_to_anchor_id(i);
+    
+    log_distances(i);
+    
+    
+    i = (i+1) % ANCHORS_COUNT;
+    k_work_reschedule(&ranging_work, K_MSEC(40));
+
+}    
+
+
+
+
 // ------------------------ MAIN ------------------------
 
 
 int main(void) {
 	printk(APP_NAME);
 	printk("==================\n");
-    
+    k_msleep(100);
     // INIT LED and let them Blink one Time to see Intitalion Finshed
     sit_led_init();
     int ret;
@@ -184,17 +200,10 @@ int main(void) {
     /*
         When i get more anchor i will add a for loop to loop over all the anchors
     */
-    while(1){
-        // Loop through the responder node;
-        for(int i = 0; i < ANCHORS_COUNT; i++){
-            rangefind_to_anchor_id(i);
-            k_sleep(K_MSEC(50));
-            log_distances(i);
-        }
 
-        k_sleep(K_MSEC(100));
+    k_work_schedule(&ranging_work, K_MSEC(100));
 
-    }
+
  
     return 0;
 }
